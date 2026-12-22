@@ -1,12 +1,12 @@
 package com.eternalfurnace.mixin;
 
+import com.eternalfurnace.EternalFurnaceConfig;
 import com.eternalfurnace.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
-import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
@@ -20,8 +20,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(AbstractFurnaceBlockEntity.class)
 public abstract class FurnaceBlockEntityMixin {
     private static final int HELLFIRE_BURN_TIME_TICKS = 2;
-    private static final int SLOWDOWN_NUMERATOR = 9;
-    private static final int SLOWDOWN_DENOMINATOR = 5;
+    /**
+     * litTotalTime while Hellfire is the heat source. No vanilla fuel burns for a single tick, so it
+     * doubles as a persistent marker, and the GUI sees 1 / 1 live ticks and draws a full flame.
+     */
+    private static final int HELLFIRE_TOTAL_TIME = 1;
+    /** The marker written by 1.1.0, still present in worlds saved with it. */
+    private static final int LEGACY_HELLFIRE_TOTAL_TIME = 2;
 
     /**
      * Hellfire replaces the next fuel burn whenever the furnace has no active burn time.
@@ -51,7 +56,9 @@ public abstract class FurnaceBlockEntityMixin {
         AbstractFurnaceAccessor accessor = (AbstractFurnaceAccessor) entity;
         boolean hasHellfire = level.getBlockState(pos.below()).is(ModBlocks.HELLFIRE_NETHERRACK.get());
         int litTimeRemaining = accessor.eternalFurnace$getLitTimeRemaining();
-        boolean wasPoweredByHellfire = accessor.eternalFurnace$getLitTotalTime() == HELLFIRE_BURN_TIME_TICKS;
+        int litTotalTime = accessor.eternalFurnace$getLitTotalTime();
+        boolean wasPoweredByHellfire = litTotalTime == HELLFIRE_TOTAL_TIME
+                || litTotalTime == LEGACY_HELLFIRE_TOTAL_TIME;
 
         // The overwhelmingly common vanilla path must not perform a second recipe
         // lookup. We only inspect the recipe when Hellfire is present or when its
@@ -65,15 +72,25 @@ public abstract class FurnaceBlockEntityMixin {
             return;
         }
 
-        CookingState cookingState = getCookingState(level, entity);
+        CookingState cookingState = getCookingState(level, entity, accessor);
+        if (!hasHellfire) {
+            // Hellfire was removed. Restore normal timing even if a blocked result slot has already
+            // made vanilla clear the visible LIT state, then drop the marker so that an idle
+            // furnace returns to the fast path above instead of checking its recipe every tick.
+            if (cookingState != null) {
+                changeCookingTime(accessor, Math.max(1, cookingState.recipe().value().cookingTime()));
+            }
+            accessor.eternalFurnace$setLitTotalTime(0);
+            return;
+        }
         if (cookingState == null) {
             return;
         }
 
         int normalCookTime = Math.max(1, cookingState.recipe().value().cookingTime());
-        int slowCookTime = slowCookTime(normalCookTime);
+        int slowCookTime = EternalFurnaceConfig.slowCookTime(normalCookTime);
 
-        if (hasHellfire && litTimeRemaining <= 1 && cookingState.canBurn()) {
+        if (litTimeRemaining <= 1 && cookingState.canBurn()) {
             // Changing the timer at HEAD makes vanilla treat the furnace as already
             // lit, so it will not perform its usual block-state transition. The
             // recipe/result checks above make this explicit transition safe.
@@ -81,30 +98,24 @@ public abstract class FurnaceBlockEntityMixin {
                 level.setBlock(pos, state.setValue(AbstractFurnaceBlock.LIT, true), 3);
             }
             accessor.eternalFurnace$setLitTimeRemaining(HELLFIRE_BURN_TIME_TICKS);
-            accessor.eternalFurnace$setLitTotalTime(HELLFIRE_BURN_TIME_TICKS);
+            accessor.eternalFurnace$setLitTotalTime(HELLFIRE_TOTAL_TIME);
             changeCookingTime(accessor, slowCookTime);
-            return;
-        }
-
-        // litTotalTime == HELLFIRE_BURN_TIME_TICKS is the persistent marker for Hellfire's renewable tick.
-        // It also lets removal restore normal timing after a blocked result slot has
-        // already made vanilla clear the visible LIT state.
-        if (!hasHellfire
-                && litTimeRemaining <= 1
-                && wasPoweredByHellfire) {
-            changeCookingTime(accessor, normalCookTime);
         }
     }
 
-    private static CookingState getCookingState(ServerLevel level, AbstractFurnaceBlockEntity entity) {
+    private static CookingState getCookingState(
+            ServerLevel level,
+            AbstractFurnaceBlockEntity entity,
+            AbstractFurnaceAccessor accessor
+    ) {
         ItemStack ingredient = entity.getItem(0);
         if (ingredient.isEmpty()) {
             return null;
         }
 
         SingleRecipeInput input = new SingleRecipeInput(ingredient);
-        RecipeHolder<? extends AbstractCookingRecipe> recipe = level.recipeAccess()
-                .getRecipeFor(RecipeType.SMELTING, input, level)
+        RecipeHolder<? extends AbstractCookingRecipe> recipe = accessor.eternalFurnace$getQuickCheck()
+                .getRecipeFor(input, level)
                 .orElse(null);
         if (recipe == null) {
             return null;
@@ -126,12 +137,6 @@ public abstract class FurnaceBlockEntityMixin {
         int combinedCount = currentResult.getCount() + recipeResult.getCount();
         int maximumCount = Math.min(entity.getMaxStackSize(), recipeResult.getMaxStackSize());
         return combinedCount <= maximumCount;
-    }
-
-    private static int slowCookTime(int normalCookTime) {
-        long scaled = ((long) normalCookTime * SLOWDOWN_NUMERATOR
-                + SLOWDOWN_DENOMINATOR - 1L) / SLOWDOWN_DENOMINATOR;
-        return (int) Math.min(Integer.MAX_VALUE, Math.max(1L, scaled));
     }
 
     private static void changeCookingTime(AbstractFurnaceAccessor accessor, int newTotalTime) {

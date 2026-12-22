@@ -1,3 +1,6 @@
 {
-  "block.eternalfurnace.hellfire_netherrack": "Hellfire Netherrack"
+  "block.eternalfurnace.hellfire_netherrack": "Hellfire Netherrack",
+  "eternalfurnace.configuration.title": "Eternal Furnace Settings",
+  "eternalfurnace.configuration.slowdown": "Hellfire Slowdown",
+  "eternalfurnace.configuration.slowdown.tooltip": "How many times longer smelting takes on Hellfire Netherrack than on ordinary fuel."
 }

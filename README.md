@@ -13,7 +13,7 @@ Give Netherrack a purpose.
 - Infinite fuel for the regular vanilla Furnace
 - Simple recipe: **Flint and Steel + Netherrack**
 - Flint and Steel loses only one durability point when crafting
-- Hellfire smelting is balanced at **1.8× normal cooking time**
+- Hellfire smelting is balanced at **1.8× normal cooking time** (configurable)
 - Existing burning fuel is allowed to finish before Hellfire takes over
 - Fuel waiting in the fuel slot is not consumed while Hellfire can power the Furnace
 - Removing Hellfire restores vanilla Furnace behavior
@@ -21,6 +21,12 @@ Give Netherrack a purpose.
 - Recipes with custom cooking times are supported
 - Smokers and Blast Furnaces are intentionally unaffected
 - Works in singleplayer and multiplayer
+
+## Configuration
+
+`config/eternalfurnace-common.toml`:
+
+- `slowdown` (default `1.8`, range `1.0`-`100.0`): how many times longer smelting takes on Hellfire Netherrack than on ordinary fuel. Also editable from the in-game mod list. In multiplayer the server's value applies.
 
 ## Current source
 

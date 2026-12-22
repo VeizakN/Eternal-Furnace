@@ -48,7 +48,7 @@ import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 
 /** Development-only GameTests registered when NeoForge enables its GameTest registries. */
 public final class ModGameTests {
-    private static final int HELLFIRE_BURN_TIME_TICKS = 2;
+    private static final int HELLFIRE_TOTAL_TIME = 1;
     private static final BlockPos FURNACE_POS = new BlockPos(1, 2, 1);
     private static final BlockPos HEAT_POS = FURNACE_POS.below();
     private static final BlockPos SECOND_FURNACE_POS = new BlockPos(2, 2, 1);
@@ -160,7 +160,7 @@ public final class ModGameTests {
                         "Coal has not started burning yet"))
                 .thenExecute(() -> {
                     helper.assertTrue(furnace.getItem(1).isEmpty(), "Coal was not consumed as ordinary fuel");
-                    helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() > HELLFIRE_BURN_TIME_TICKS,
+                    helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() > HELLFIRE_TOTAL_TIME,
                             "Coal did not start an ordinary burn");
                     helper.assertTrue(accessor.eternalFurnace$getCookingTotalTime() == 200,
                             "Ordinary fuel did not use vanilla timing");
@@ -180,7 +180,7 @@ public final class ModGameTests {
                             "Hellfire changed the active coal burn timer");
                     helper.assertTrue(accessor.eternalFurnace$getCookingTotalTime() == 200,
                             "Hellfire interrupted fuel that was still burning");
-                    helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() > HELLFIRE_BURN_TIME_TICKS,
+                    helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() > HELLFIRE_TOTAL_TIME,
                             "Hellfire replaced active fuel too early");
                     helper.assertTrue(accessor.eternalFurnace$getCookingTimer() == 51,
                             "Ordinary fuel did not preserve cooking progress");
@@ -188,7 +188,7 @@ public final class ModGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(accessor.eternalFurnace$getLitTimeRemaining() <= 1,
                         "The active coal burn has not reached its last effective tick"))
                 .thenExecute(() -> {
-                    helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() > HELLFIRE_BURN_TIME_TICKS,
+                    helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() > HELLFIRE_TOTAL_TIME,
                             "Hellfire took over before the last ordinary fuel tick finished");
                     helper.assertTrue(accessor.eternalFurnace$getCookingTotalTime() == 200,
                             "Hellfire changed timing before ordinary fuel finished");
@@ -196,7 +196,7 @@ public final class ModGameTests {
                             "Ordinary fuel lost progress before the handoff");
                 })
                 .thenWaitUntil(() -> helper.assertTrue(
-                        accessor.eternalFurnace$getLitTotalTime() == HELLFIRE_BURN_TIME_TICKS,
+                        accessor.eternalFurnace$getLitTotalTime() == HELLFIRE_TOTAL_TIME,
                         "Hellfire did not take over when coal ended"))
                 .thenExecute(() -> {
                     helper.assertTrue(accessor.eternalFurnace$getCookingTotalTime() == 360,
@@ -285,7 +285,7 @@ public final class ModGameTests {
                         "Furnace has not ticked since Hellfire was added"))
                 .thenExecute(() -> {
                     int progress = accessor.eternalFurnace$getCookingTimer();
-                    helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() == HELLFIRE_BURN_TIME_TICKS,
+                    helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() == HELLFIRE_TOTAL_TIME,
                             "Furnace did not enter Hellfire mode");
                     helper.assertTrue(accessor.eternalFurnace$getCookingTotalTime() == 360,
                             "Hellfire did not apply the 1.8x total time");
@@ -301,11 +301,11 @@ public final class ModGameTests {
         furnace.setItem(0, new ItemStack(Items.RAW_IRON));
         AbstractFurnaceAccessor accessor = (AbstractFurnaceAccessor) furnace;
         accessor.eternalFurnace$setLitTimeRemaining(1);
-        accessor.eternalFurnace$setLitTotalTime(HELLFIRE_BURN_TIME_TICKS);
+        accessor.eternalFurnace$setLitTotalTime(HELLFIRE_TOTAL_TIME);
         accessor.eternalFurnace$setCookingTotalTime(360);
         accessor.eternalFurnace$setCookingTimer(90);
         helper.setBlock(FURNACE_POS, helper.getBlockState(FURNACE_POS).setValue(AbstractFurnaceBlock.LIT, true));
-        helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() == HELLFIRE_BURN_TIME_TICKS
+        helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() == HELLFIRE_TOTAL_TIME
                         && accessor.eternalFurnace$getCookingTotalTime() == 360
                         && accessor.eternalFurnace$getCookingTimer() == 90,
                 "Removal fixture was not in the expected Hellfire-powered state");
@@ -321,6 +321,8 @@ public final class ModGameTests {
                     // 90 / 360 becomes 50 / 200; unheated vanilla then cools by two.
                     helper.assertTrue(progress == 48,
                             "Progress was not proportionally rescaled after removal: " + progress);
+                    helper.assertTrue(accessor.eternalFurnace$getLitTotalTime() == 0,
+                            "Removing Hellfire left its marker on the furnace");
                     helper.assertFalse(helper.getBlockState(FURNACE_POS).getValue(AbstractFurnaceBlock.LIT),
                             "Furnace stayed lit after Hellfire removal");
                     helper.assertTrue(furnace.getItem(1).isEmpty(), "Hellfire removal changed the fuel slot");
@@ -414,7 +416,7 @@ public final class ModGameTests {
         furnace.setItem(0, new ItemStack(Items.RAW_IRON));
         AbstractFurnaceAccessor accessor = (AbstractFurnaceAccessor) furnace;
         accessor.eternalFurnace$setLitTimeRemaining(1);
-        accessor.eternalFurnace$setLitTotalTime(HELLFIRE_BURN_TIME_TICKS);
+        accessor.eternalFurnace$setLitTotalTime(HELLFIRE_TOTAL_TIME);
         accessor.eternalFurnace$setCookingTotalTime(360);
         accessor.eternalFurnace$setCookingTimer(90);
 
@@ -431,7 +433,7 @@ public final class ModGameTests {
         AbstractFurnaceAccessor reloadedAccessor = (AbstractFurnaceAccessor) reloaded;
         // Check persisted values before Hellfire has a chance to recreate them.
         helper.assertTrue(reloaded.getItem(0).is(Items.RAW_IRON), "Reload lost the furnace input");
-        helper.assertTrue(reloadedAccessor.eternalFurnace$getLitTotalTime() == HELLFIRE_BURN_TIME_TICKS,
+        helper.assertTrue(reloadedAccessor.eternalFurnace$getLitTotalTime() == HELLFIRE_TOTAL_TIME,
                 "Reload lost the Hellfire marker");
         helper.assertTrue(reloadedAccessor.eternalFurnace$getCookingTotalTime() == 360, "Reload lost the slowed cook time");
         helper.assertTrue(reloadedAccessor.eternalFurnace$getCookingTimer() == 90, "Reload lost cooking progress");
@@ -441,7 +443,7 @@ public final class ModGameTests {
         helper.succeedWhen(() -> {
             helper.assertTrue(reloadedAccessor.eternalFurnace$getCookingTimer() > 90, "Reloaded furnace did not resume work");
             helper.assertTrue(reloaded.getItem(0).is(Items.RAW_IRON), "Reload lost the furnace input");
-            helper.assertTrue(reloadedAccessor.eternalFurnace$getLitTotalTime() == HELLFIRE_BURN_TIME_TICKS,
+            helper.assertTrue(reloadedAccessor.eternalFurnace$getLitTotalTime() == HELLFIRE_TOTAL_TIME,
                     "Reload lost the Hellfire marker");
             helper.assertTrue(reloadedAccessor.eternalFurnace$getCookingTotalTime() == 360, "Reload lost the slowed cook time");
         });
@@ -459,8 +461,8 @@ public final class ModGameTests {
 
         helper.succeedWhen(() -> {
             helper.assertTrue(menu.isLit(), "FurnaceMenu did not expose the Hellfire flame as lit");
-            helper.assertTrue(menu.getLitProgress() > 0.0F,
-                    "FurnaceMenu exposed zero flame height while Hellfire was working");
+            helper.assertTrue(menu.getLitProgress() == 1.0F,
+                    "FurnaceMenu did not expose a full flame while Hellfire was working");
             helper.assertTrue(furnace.getItem(1).isEmpty(),
                     "GUI flame test unexpectedly used a fuel item");
         });

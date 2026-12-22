@@ -1,3 +1,6 @@
 {
-  "block.eternalfurnace.hellfire_netherrack": "Незерак вечного пламени"
+  "block.eternalfurnace.hellfire_netherrack": "Незерак вечного пламени",
+  "eternalfurnace.configuration.title": "Настройки Eternal Furnace",
+  "eternalfurnace.configuration.slowdown": "Замедление плавки",
+  "eternalfurnace.configuration.slowdown.tooltip": "Во сколько раз дольше идёт плавка на незераке вечного пламени по сравнению с обычным топливом."
 }
