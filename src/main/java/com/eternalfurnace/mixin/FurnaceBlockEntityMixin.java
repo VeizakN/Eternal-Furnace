@@ -1,8 +1,9 @@
 package com.eternalfurnace.mixin;
 
+import com.eternalfurnace.EternalFurnaceConfig;
 import com.eternalfurnace.init.ModBlocks;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.AbstractCookingRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
@@ -18,14 +19,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Injects into AbstractFurnaceBlockEntity.serverTick to implement Hellfire Netherrack behaviour:
  * - Only affects vanilla Furnace (not Blast Furnace or Smoker).
  * - Existing vanilla fuel burns normally and is never shortened by Hellfire Netherrack.
- * - Once vanilla fuel runs out, Hellfire keeps litTime positive and slows the current recipe to
- *   1.8 times its normal cooking time.
+ * - Once vanilla fuel runs out, Hellfire keeps litTime positive while the current recipe can be
+ *   smelted, and slows it down by the configured factor (1.8 by default).
  */
 @Mixin(AbstractFurnaceBlockEntity.class)
 public abstract class FurnaceBlockEntityMixin {
 
-    private static final int SLOWDOWN_NUMERATOR = 9;
-    private static final int SLOWDOWN_DENOMINATOR = 5;
+    /**
+     * litDuration while Hellfire is the heat source. No vanilla fuel burns for a single tick, so it
+     * doubles as a marker, and litTime / litDuration = 1 / 1 draws a full flame in the GUI.
+     */
+    private static final int HELLFIRE_BURN_TICKS = 1;
 
     /**
      * Runs after vanilla has captured its previous lit state and decremented litTime, but before it
@@ -49,46 +53,45 @@ public abstract class FurnaceBlockEntityMixin {
 
         AbstractFurnaceAccessor accessor = (AbstractFurnaceAccessor) blockEntity;
 
-        ItemStack input = blockEntity.getItem(0);
-        boolean hasInput = !input.isEmpty();
-        boolean hasHellfire = hasInput
-                && level.getBlockState(pos.below()).is(ModBlocks.HELLFIRE_NETHERRACK.get());
-
         // At this injection point vanilla has already reduced litTime by one. A positive value is
         // therefore genuine remaining fuel and must not be shortened or replaced.
-        boolean usingHellfire = hasHellfire && accessor.getLitTime() <= 0;
+        if (accessor.getLitTime() > 0) return;
 
-        // Usually no work is needed without Hellfire. The second condition handles the one tick in
-        // which an active Hellfire furnace loses its support: the block is still visually lit, but
-        // vanilla has just decremented the synthetic final burn tick to zero.
-        boolean mayNeedVanillaTimeRestore = !hasHellfire
-                && hasInput
-                && accessor.getLitTime() <= 0
-                && state.getValue(AbstractFurnaceBlock.LIT);
-        if (!usingHellfire && !mayNeedVanillaTimeRestore) return;
+        boolean hasHellfire = level.getBlockState(pos.below()).is(ModBlocks.HELLFIRE_NETHERRACK.get());
+        boolean marked = accessor.getLitDuration() == HELLFIRE_BURN_TICKS;
+        // litDuration is not saved with the chunk; a still-lit block covers the tick after loading.
+        if (!hasHellfire && !marked && !state.getValue(AbstractFurnaceBlock.LIT)) return;
 
-        int normalCookTime = Math.max(
-                1,
-                AbstractFurnaceAccessor.invokeGetTotalCookTime(level, blockEntity)
-        );
-        int hellfireCookTime = slowCookTime(normalCookTime);
+        AbstractCookingRecipe recipe = blockEntity.getItem(0).isEmpty()
+                ? null
+                : accessor.getQuickCheck().getRecipeFor(blockEntity, level).orElse(null);
 
-        if (usingHellfire) {
+        if (hasHellfire) {
+            // Like ordinary fuel, never burn for an input that can't be smelted or a full output.
+            if (recipe == null || !accessor.invokeCanBurn(level.registryAccess(), recipe,
+                    accessor.getFurnaceItems(), blockEntity.getMaxStackSize())) return;
+
             // One tick is enough because vanilla's decrement has already happened this tick.
-            accessor.setLitTime(1);
-            changeCookingTime(accessor, hellfireCookTime);
-        } else if (accessor.getCookingTotalTime() == hellfireCookTime) {
-            // Restore vanilla timing when Hellfire is removed. Rescaling progress prevents a
-            // progress value above the shorter vanilla total, which would otherwise never finish
-            // because vanilla completes a recipe only when progress == total.
-            changeCookingTime(accessor, normalCookTime);
+            accessor.setLitTime(HELLFIRE_BURN_TICKS);
+            accessor.setLitDuration(HELLFIRE_BURN_TICKS);
+            changeCookingTime(accessor, EternalFurnaceConfig.slowCookTime(normalCookTime(recipe)));
+            return;
         }
+
+        // Restore vanilla timing when Hellfire is removed. Rescaling progress prevents a progress
+        // value above the shorter vanilla total, which would otherwise never finish because vanilla
+        // completes a recipe only when progress == total.
+        if (recipe != null) {
+            int normalCookTime = normalCookTime(recipe);
+            if (marked || accessor.getCookingTotalTime() == EternalFurnaceConfig.slowCookTime(normalCookTime)) {
+                changeCookingTime(accessor, normalCookTime);
+            }
+        }
+        if (marked) accessor.setLitDuration(0);
     }
 
-    private static int slowCookTime(int normalCookTime) {
-        long scaled = ((long) normalCookTime * SLOWDOWN_NUMERATOR
-                + SLOWDOWN_DENOMINATOR - 1L) / SLOWDOWN_DENOMINATOR;
-        return (int) Math.min(Integer.MAX_VALUE, Math.max(1L, scaled));
+    private static int normalCookTime(AbstractCookingRecipe recipe) {
+        return Math.max(1, recipe.getCookingTime());
     }
 
     private static void changeCookingTime(AbstractFurnaceAccessor accessor, int newTotalTime) {
